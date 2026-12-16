@@ -71,18 +71,18 @@ if enabled:
         graph = ClassGraph()
         visitor = ClassVisitor(graph, "module.test")
         visitor.visit(tree)
-        assert ("module.test.A", "module.test.B") in graph.graph.edges
+        assert graph.find_all_descendants("module.test.A") == {"module.test.B"}
 
     def test_visit_imported_base_class(self):
         tree = ast.parse(test_visit_imported_base_class_source_code)
         graph = ClassGraph()
         visitor = ClassVisitor(graph, "module.test")
         visitor.visit(tree)
-        assert ("other.module.BaseClass", "module.test.Derived") in graph.graph.edges
+        assert graph.find_all_descendants("other.module.BaseClass") == {"module.test.Derived"}
 
     def test_resolve_full_name(self):
         tree = ast.parse(test_resolve_full_name_source_code)
         graph = ClassGraph()
         visitor = ClassVisitor(graph, "module.test")
         visitor.visit(tree)
-        assert ("other.module.BaseClass", "module.test.Derived") in graph.graph.edges
+        assert graph.find_all_descendants("other.module.BaseClass") == {"module.test.Derived"}

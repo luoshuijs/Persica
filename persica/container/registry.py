@@ -37,16 +37,13 @@ class DefinitionRegistry:
     def _get_framework_modules(self) -> set[str]:
         roots = {"persica.Component", "persica.AsyncComponent", "persica.PostProcessor"}
         graph = self.scanner.class_graph
-        for parent in graph.graph:
-            if parent in roots or parent in graph.class_to_module:
+        for parent in graph.iter_external_bases():
+            if parent in roots:
                 continue
             parent_class = self._resolve_runtime_class(parent)
             if parent_class is not None and issubclass(parent_class, (Component, PostProcessor)):
                 roots.add(parent)
-        modules: set[str] = set()
-        for root in roots:
-            modules.update(self.scanner.get_modules_to_import(root))
-        return modules.intersection(self.scanner.scanned_modules)
+        return graph.get_modules_for_roots(roots).intersection(self.scanner.scanned_modules)
 
     def _resolve_runtime_class(self, class_name: str) -> type[object] | None:
         module_name, _, attribute_name = class_name.rpartition(".")

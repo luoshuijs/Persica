@@ -9,11 +9,9 @@ class TestScannerRoots:
 
         graph = scanner.class_graph
         assert "tests.sample_package_init" in scanner.scanned_modules
-        assert "tests.sample_package_init.PackageRootBase" in graph.graph.nodes
-        assert (
-            "tests.sample_package_init.PackageRootBase",
-            "tests.sample_package_init.PackageRootChild",
-        ) in graph.graph.edges
+        assert graph.find_all_descendants("tests.sample_package_init.PackageRootBase") == {
+            "tests.sample_package_init.PackageRootChild"
+        }
 
     def test_flash_scans_direct_module_target(self):
         scanner = ClassPathScanner(default_base_packages=["tests.sample_module"])
@@ -22,8 +20,9 @@ class TestScannerRoots:
 
         graph = scanner.class_graph
         assert scanner.scanned_modules == ["tests.sample_module"]
-        assert "tests.sample_module.DirectModuleBase" in graph.graph.nodes
-        assert ("tests.sample_module.DirectModuleBase", "tests.sample_module.DirectModuleChild") in graph.graph.edges
+        assert graph.find_all_descendants("tests.sample_module.DirectModuleBase") == {
+            "tests.sample_module.DirectModuleChild"
+        }
 
     def test_flash_resolves_relative_import_edges(self):
         scanner = ClassPathScanner(default_base_packages=["tests.sample_relative_package"])
@@ -32,10 +31,9 @@ class TestScannerRoots:
 
         assert "tests.sample_relative_package.base" in scanner.scanned_modules
         assert "tests.sample_relative_package.child" in scanner.scanned_modules
-        assert (
-            "tests.sample_relative_package.base.RelativeBase",
-            "tests.sample_relative_package.child.RelativeChild",
-        ) in scanner.class_graph.graph.edges
+        assert scanner.class_graph.find_all_descendants("tests.sample_relative_package.base.RelativeBase") == {
+            "tests.sample_relative_package.child.RelativeChild"
+        }
 
     def test_flash_scans_namespace_package_root(self, tmp_path, monkeypatch):
         package = tmp_path / "isolated_scan_namespace"

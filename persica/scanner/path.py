@@ -4,8 +4,6 @@ from importlib.util import find_spec
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from networkx import NetworkXError
-
 from persica.scanner.cache import ModuleScan, cache_path, load_cache, save_cache
 from persica.scanner.discovery import discover
 from persica.scanner.graph import ClassGraph
@@ -105,9 +103,4 @@ class ClassPathScanner:
         self._cache[module_name] = ModuleScan(origin, is_package, digest, tuple(visitor.classes))
 
     def get_modules_to_import(self, superclass_name: str) -> set[str]:
-        try:
-            return self.class_graph.get_modules_to_import(superclass_name)
-        except NetworkXError as exc:
-            if "is not in the digraph" in str(exc):
-                return set()
-            raise RuntimeError("Get Modules Error") from exc
+        return self.class_graph.get_modules_to_import(superclass_name)

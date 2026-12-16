@@ -7,25 +7,11 @@ class TestPathScanner:
         scanner.flash()
         graph = scanner.class_graph
 
-        # 预期的类名列表
-        expected_classes = {
-            "tests.test_package.module_a.BaseClass",
-            "tests.test_package.module_a.DerivedClass",
-            "tests.test_package.subpackage.module_b.AnotherDerivedClass",
-        }
-
-        # 检查类是否被正确添加到图中
-        assert expected_classes.issubset(set(graph.graph.nodes))
-
-        # 检查继承关系（边）
-        assert (
-            "tests.test_package.module_a.BaseClass",
-            "tests.test_package.module_a.DerivedClass",
-        ) in graph.graph.edges
-        assert (
-            "tests.test_package.module_a.DerivedClass",
-            "tests.test_package.subpackage.module_b.AnotherDerivedClass",
-        ) in graph.graph.edges
+        base = "tests.test_package.module_a.BaseClass"
+        derived = "tests.test_package.module_a.DerivedClass"
+        leaf = "tests.test_package.subpackage.module_b.AnotherDerivedClass"
+        assert graph.find_all_ancestors(leaf) == {base, derived}
+        assert graph.find_all_descendants(derived) == {leaf}
 
     def test_get_modules_to_import_existing_class(self):
         scanner = ClassPathScanner(default_base_packages=["tests.test_package"])
