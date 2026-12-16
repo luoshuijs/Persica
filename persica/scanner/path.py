@@ -1,10 +1,10 @@
 import ast
 from importlib.util import find_spec
-from pkgutil import walk_packages
 from typing import TYPE_CHECKING
 
 from networkx import NetworkXError
 
+from persica.scanner.discovery import discover
 from persica.scanner.graph import ClassGraph
 from persica.scanner.visitor import ClassVisitor
 from persica.utils.logging import get_logger
@@ -21,6 +21,7 @@ class ClassPathScanner:
     def __init__(self, default_base_packages: list[str] | None = None):
         self.class_graph = ClassGraph()
         self.scanned_modules: list[str] = []
+        self._seen: set[str] = set()
         if default_base_packages is None:
             default_base_packages = []
         self.default_base_packages = default_base_packages
@@ -28,14 +29,13 @@ class ClassPathScanner:
     def flash(self, base_packages: list[str] | None = None):
         self.class_graph = ClassGraph()
         self.scanned_modules = []
-        if base_packages is None:
-            base_packages = []
-        base_packages = base_packages or self.default_base_packages
-        if base_packages is not None:
-            for base_package in base_packages:
-                self.parse_base_package(base_package)
+        self._seen.clear()
+        for base_package in dict.fromkeys(base_packages or self.default_base_packages):
+            self.parse_base_package(base_package)
 
     def parse_base_package(self, base_package: str):
+        if base_package in self._seen:
+            return
         package_spec = find_spec(base_package)
         if package_spec is None:
             return
@@ -47,24 +47,15 @@ class ClassPathScanner:
         if not is_package:
             return
 
-        for module_info in walk_packages(package_spec.submodule_search_locations, prefix=base_package + "."):
-            mod_spec = find_spec(module_info.name)
-            if mod_spec is None or mod_spec.origin is None:
-                continue
-
-            if mod_spec.origin == "built-in":
-                continue
-
-            self._parse_module(
-                module_info.name,
-                mod_spec.origin,
-                is_package=mod_spec.submodule_search_locations is not None,
-            )
+        for module in discover(package_spec.submodule_search_locations, base_package + "."):
+            if module.name not in self._seen:
+                self._parse_module(module.name, module.origin, module.is_package)
 
     def _parse_module(self, module_name: str, origin: str, is_package: bool):
         if origin == "built-in":
             return
 
+        self._seen.add(module_name)
         self._logger.info("Find module: %s", module_name)
         self.scanned_modules.append(module_name)
 
