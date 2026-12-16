@@ -1,5 +1,5 @@
-from persica.factory.component import BaseComponent
+from persica import Component
 
 
-class RootScannedComponent(BaseComponent):
+class RootScannedComponent(Component):
     pass

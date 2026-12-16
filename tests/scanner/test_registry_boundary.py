@@ -1,94 +1,59 @@
-from importlib import import_module
+import pytest
 
-from persica.factory.abstract import AbstractAutowireCapableFactory
-from persica.factory.registry import DefinitionRegistry
+from persica import ApplicationBuilder, ApplicationContext, Container, NoSuchParameterException
 from persica.scanner.path import ClassPathScanner
+from tests.outside_components import OutsideLoadedComponent
+from tests.sample_cross_boundary_chain.module_a import CrossBoundaryRootComponent
+from tests.sample_cross_boundary_chain.module_b import CrossBoundaryLeafComponent
+from tests.sample_cross_boundary_module import LocalCrossBoundaryComponent
+from tests.sample_module import ScannedModuleComponent, ScannedModuleProduct
+from tests.sample_non_framework_boundary.safe_component import SafeBoundaryComponent
+from tests.sample_registry_root.component_module import RootScannedComponent
 
 
-class TestRegistryBoundary:
-    def test_registry_registers_only_classes_from_scanned_modules(self):
-        outside_module = import_module("tests.outside_components")
-        scanned_module = import_module("tests.sample_module")
+def test_only_local_components_and_processors_are_registered():
+    app = ApplicationBuilder().scan("tests.sample_module").build()
+    app.context.run()
 
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=["tests.sample_module"])
-        scanner.flash()
-        registry = DefinitionRegistry(factory, scanner)
+    assert isinstance(app.container.resolve(ScannedModuleComponent), ScannedModuleComponent)
+    assert app.container.resolve(ScannedModuleProduct).processed
+    with pytest.raises(NoSuchParameterException):
+        app.container.resolve(OutsideLoadedComponent)
 
-        registry.flash()
 
-        assert outside_module.OutsideLoadedComponent not in factory.object_definitions
-        assert scanned_module.ScannedModuleComponent in factory.object_definitions
-        assert scanned_module.ScannedModuleFactory in factory.object_definitions
-        assert factory.object_definitions[scanned_module.ScannedModuleFactory].is_factory is True
+@pytest.mark.parametrize(
+    ("package", "component"),
+    [
+        ("tests.sample_registry_root", RootScannedComponent),
+        ("tests.sample_non_framework_boundary", SafeBoundaryComponent),
+        ("tests.sample_cross_boundary_module", LocalCrossBoundaryComponent),
+    ],
+)
+def test_scanning_finds_local_classes_without_loading_broken_unrelated_modules(package, component):
+    app = ApplicationBuilder().scan(package).build()
+    app.context.run()
+    assert isinstance(app.container.resolve(component), component)
 
-    def test_registry_skips_unrelated_broken_modules_under_scan_root(self):
-        scanned_module = import_module("tests.sample_registry_root.component_module")
 
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=["tests.sample_registry_root"])
-        scanner.flash()
-        registry = DefinitionRegistry(factory, scanner)
+def test_registry_imports_scanned_descendants_of_external_framework_seed():
+    app = ApplicationBuilder().scan("tests.sample_cross_boundary_chain").build()
+    app.context.run()
+    assert {type(obj) for obj in app.container.resolve_all(CrossBoundaryRootComponent)} == {
+        CrossBoundaryRootComponent,
+        CrossBoundaryLeafComponent,
+    }
 
-        registry.flash()
 
-        assert scanned_module.RootScannedComponent in factory.object_definitions
-        assert registry.import_module_status["tests.sample_registry_root.component_module"] is True
-        assert "tests.sample_registry_root.broken_module" not in registry.import_module_status
-
-    def test_registry_registers_scanned_subclass_through_external_base(self):
-        scanned_module = import_module("tests.sample_cross_boundary_module")
-
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=["tests.sample_cross_boundary_module"])
-        scanner.flash()
-        registry = DefinitionRegistry(factory, scanner)
-
-        registry.flash()
-
-        assert scanned_module.LocalCrossBoundaryComponent in factory.object_definitions
-        assert registry.import_module_status["tests.sample_cross_boundary_module"] is True
-
-    def test_registry_skips_modules_with_non_framework_external_bases(self):
-        scanned_module = import_module("tests.sample_non_framework_boundary.safe_component")
-
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=["tests.sample_non_framework_boundary"])
-        scanner.flash()
-        registry = DefinitionRegistry(factory, scanner)
-
-        registry.flash()
-
-        assert scanned_module.SafeBoundaryComponent in factory.object_definitions
-        assert "tests.sample_non_framework_boundary.broken_non_framework" not in registry.import_module_status
-
-    def test_registry_imports_scanned_descendants_of_external_framework_seed(self):
-        root_module = import_module("tests.sample_cross_boundary_chain.module_a")
-        leaf_module = import_module("tests.sample_cross_boundary_chain.module_b")
-
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=["tests.sample_cross_boundary_chain"])
-        scanner.flash()
-        registry = DefinitionRegistry(factory, scanner)
-
-        registry.flash()
-
-        assert root_module.CrossBoundaryRootComponent in factory.object_definitions
-        assert leaf_module.CrossBoundaryLeafComponent in factory.object_definitions
-        assert registry.import_module_status["tests.sample_cross_boundary_chain.module_a"] is True
-        assert registry.import_module_status["tests.sample_cross_boundary_chain.module_b"] is True
-
-    def test_registry_flash_resets_import_state_between_scan_roots(self):
-        factory = AbstractAutowireCapableFactory()
-        scanner = ClassPathScanner(default_base_packages=[])
-        registry = DefinitionRegistry(factory, scanner)
-
-        scanner.flash(base_packages=["tests.sample_module"])
-        registry.flash()
-
-        assert registry.import_module_status == {"tests.sample_module": True}
-
-        scanner.flash(base_packages=["tests.sample_registry_root"])
-        registry.flash()
-
-        assert registry.import_module_status == {"tests.sample_registry_root.component_module": True}
+def test_changing_roots_replaces_scanned_objects_and_preserves_manual_registrations():
+    container = Container()
+    container.register(OutsideLoadedComponent)
+    scanner = ClassPathScanner(["tests.sample_module"])
+    context = ApplicationContext(container, scanner)
+    context.run()
+    assert container.resolve(ScannedModuleProduct).processed
+    scanner.default_base_packages = ["tests.sample_registry_root"]
+    context.run()
+    assert isinstance(container.resolve(RootScannedComponent), RootScannedComponent)
+    assert isinstance(container.resolve(OutsideLoadedComponent), OutsideLoadedComponent)
+    with pytest.raises(NoSuchParameterException):
+        container.resolve(ScannedModuleProduct)

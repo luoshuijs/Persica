@@ -1,5 +1,5 @@
-from persica.factory.component import BaseComponent
+from persica import Component
 
 
-class SafeBoundaryComponent(BaseComponent):
+class SafeBoundaryComponent(Component):
     pass

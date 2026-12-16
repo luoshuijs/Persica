@@ -1,5 +1,4 @@
-from persica.factory.component import BaseComponent
-from persica.factory.interface import InterfaceFactory
+from persica import Component, PostProcessor
 from tests.outside_components import ExternalBaseComponent
 
 
@@ -11,17 +10,18 @@ class DirectModuleChild(DirectModuleBase):
     pass
 
 
-class ScannedModuleComponent(BaseComponent):
+class ScannedModuleComponent(Component):
     pass
 
 
-class ScannedModuleProduct:
-    pass
+class ScannedModuleProduct(Component):
+    processed = False
 
 
-class ScannedModuleFactory(InterfaceFactory[ScannedModuleProduct]):
-    def get_object(self, obj: ScannedModuleProduct | None) -> ScannedModuleProduct:
-        return obj if obj is not None else ScannedModuleProduct()
+class ScannedModuleProcessor(PostProcessor[ScannedModuleProduct]):
+    def process(self, instance: ScannedModuleProduct) -> ScannedModuleProduct:
+        instance.processed = True
+        return instance
 
 
 class LocalInheritedComponent(ExternalBaseComponent):

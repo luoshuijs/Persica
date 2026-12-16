@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from persica import ApplicationContext, Component, Container
 from persica.scanner.path import ClassPathScanner
 
 
@@ -60,3 +61,22 @@ def test_rescan_handles_broken_repaired_deleted_and_new_modules(tmp_path, monkey
     scanner.flash()
     assert scanner.scanned_modules == ["changing_namespace.moved"]
     assert scanner.get_modules_to_import(base) == {"changing_namespace.moved"}
+
+
+def test_rescan_rebuilds_registry_across_shared_external_bases():
+    scanner = ClassPathScanner(["tests.sample_cross_boundary_chain", "tests.sample_cross_boundary_module"])
+    container = Container()
+    context = ApplicationContext(container, scanner)
+    context.run()
+    expected = {
+        "tests.sample_cross_boundary_chain.module_a",
+        "tests.sample_cross_boundary_chain.module_b",
+        "tests.sample_cross_boundary_module",
+    }
+    assert {type(obj).__module__ for obj in container.resolve_all(Component)} == expected
+
+    scanner.default_base_packages = ["tests.sample_cross_boundary_chain"]
+    context.run()
+    assert {type(obj).__module__ for obj in container.resolve_all(Component)} == expected - {
+        "tests.sample_cross_boundary_module"
+    }

@@ -1,9 +1,9 @@
-from persica.factory.component import BaseComponent
+from persica import Component
 
 
-class OutsideLoadedComponent(BaseComponent):
+class OutsideLoadedComponent(Component):
     pass
 
 
-class ExternalBaseComponent(BaseComponent):
+class ExternalBaseComponent(Component):
     pass

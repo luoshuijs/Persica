@@ -1,4 +1,6 @@
+from persica import ApplicationBuilder
 from persica.scanner.path import ClassPathScanner
+from tests.sample_module import ScannedModuleComponent
 
 
 def test_source_discovery_does_not_execute_unrelated_initializers(tmp_path, monkeypatch):
@@ -38,3 +40,12 @@ def test_disk_cache_rebuilds_after_source_change_and_corruption(tmp_path, monkey
     cache.write_bytes(b"corrupt")
     assert scan().get_modules_to_import("persisted.Next") == {"persisted"}
     assert cache.read_bytes() != b"corrupt"
+
+
+def test_builder_continues_when_cache_directory_is_a_file(tmp_path):
+    path = tmp_path / "blocked"
+    path.write_text("keep", encoding="utf-8")
+    app = ApplicationBuilder().scan("tests.sample_module").set_scanner_cache_dir(path).build()
+    app.context.run()
+    assert isinstance(app.container.resolve(ScannedModuleComponent), ScannedModuleComponent)
+    assert path.read_text(encoding="utf-8") == "keep"
