@@ -1,8 +1,8 @@
-from persica.factory.component import AsyncInitializingComponent
+from persica import AsyncComponent
 from tests.lifecycle_package import events
 
 
-class LateComponent(AsyncInitializingComponent, order=20):
+class LateComponent(AsyncComponent, order=20):
     async def initialize(self):
         events.append("initialize:late")
 
@@ -10,7 +10,7 @@ class LateComponent(AsyncInitializingComponent, order=20):
         events.append("shutdown:late")
 
 
-class EarlyComponent(AsyncInitializingComponent, order=10):
+class EarlyComponent(AsyncComponent, order=10):
     async def initialize(self):
         events.append("initialize:early")
 
@@ -18,7 +18,7 @@ class EarlyComponent(AsyncInitializingComponent, order=10):
         events.append("shutdown:early")
 
 
-class DefaultOrderComponent(AsyncInitializingComponent):
+class DefaultOrderComponent(AsyncComponent):
     async def initialize(self):
         events.append("initialize:default")
 

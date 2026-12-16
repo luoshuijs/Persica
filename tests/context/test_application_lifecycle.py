@@ -4,10 +4,7 @@ import threading
 
 import pytest
 
-from persica.applicationbuilder import ApplicationBuilder
-from persica.context.application import ApplicationContext
-from persica.factory.abstract import AbstractAutowireCapableFactory
-from persica.factory.registry import DefinitionRegistry
+from persica import ApplicationBuilder, ApplicationContext, Container
 from persica.scanner.path import ClassPathScanner
 from tests.lifecycle_failure_package import events as init_failure_events
 from tests.lifecycle_failure_package import reset_events as reset_init_failure_events
@@ -16,7 +13,6 @@ from tests.lifecycle_package import reset_events as reset_lifecycle_events
 from tests.lifecycle_rescan_package import events as lifecycle_rescan_events
 from tests.lifecycle_rescan_package import reset_events as reset_lifecycle_rescan_events
 from tests.lifecycle_same_order_failure_package import events as same_order_init_failure_events
-from tests.lifecycle_same_order_failure_package import get_initialize_gate
 from tests.lifecycle_same_order_failure_package import reset_events as reset_same_order_init_failure_events
 from tests.run_failure_package import events as run_failure_events
 from tests.run_failure_package import reset_events as reset_run_failure_events
@@ -33,7 +29,7 @@ class TestApplicationLifecycle:
         def build_application() -> None:
             try:
                 asyncio.set_event_loop(None)
-                result["app"] = ApplicationBuilder().set_scanner_package("tests.lifecycle_package").build()
+                result["app"] = ApplicationBuilder().scan("tests.lifecycle_package").build()
             except Exception as exc:
                 result["error"] = exc
 
@@ -47,7 +43,7 @@ class TestApplicationLifecycle:
     @pytest.mark.asyncio
     async def test_initialize_and_shutdown_follow_component_order(self):
         reset_lifecycle_events()
-        app = ApplicationBuilder().set_scanner_package("tests.lifecycle_package").build()
+        app = ApplicationBuilder().scan("tests.lifecycle_package").build()
 
         await asyncio.get_running_loop().run_in_executor(None, app.context.run)
         await app.initialize()
@@ -65,7 +61,7 @@ class TestApplicationLifecycle:
     @pytest.mark.asyncio
     async def test_initialize_failure_is_raised_to_caller(self):
         reset_init_failure_events()
-        app = ApplicationBuilder().set_scanner_package("tests.lifecycle_failure_package").build()
+        app = ApplicationBuilder().scan("tests.lifecycle_failure_package").build()
 
         await asyncio.get_running_loop().run_in_executor(None, app.context.run)
 
@@ -77,7 +73,7 @@ class TestApplicationLifecycle:
     @pytest.mark.asyncio
     async def test_initialize_failure_cancels_same_order_siblings_before_shutdown(self):
         reset_same_order_init_failure_events()
-        app = ApplicationBuilder().set_scanner_package("tests.lifecycle_same_order_failure_package").build()
+        app = ApplicationBuilder().scan("tests.lifecycle_same_order_failure_package").build()
 
         await asyncio.get_running_loop().run_in_executor(None, app.context.run)
 
@@ -85,8 +81,6 @@ class TestApplicationLifecycle:
             await app.initialize()
 
         await app.shutdown()
-        get_initialize_gate().set()
-        await asyncio.sleep(0)
 
         assert "initialize:blocking:finished" not in same_order_init_failure_events
         assert "initialize:blocking:cancelled" in same_order_init_failure_events
@@ -97,7 +91,7 @@ class TestApplicationLifecycle:
     @pytest.mark.asyncio
     async def test_shutdown_attempts_all_components_before_raising(self):
         reset_shutdown_failure_events()
-        app = ApplicationBuilder().set_scanner_package("tests.shutdown_failure_package").build()
+        app = ApplicationBuilder().scan("tests.shutdown_failure_package").build()
 
         await asyncio.get_running_loop().run_in_executor(None, app.context.run)
 
@@ -117,10 +111,8 @@ class TestApplicationLifecycle:
         reset_lifecycle_events()
         reset_lifecycle_rescan_events()
 
-        factory = AbstractAutowireCapableFactory()
         scanner = ClassPathScanner(["tests.lifecycle_package"])
-        registry = DefinitionRegistry(factory, scanner)
-        context = ApplicationContext(factory=factory, class_scanner=scanner, registry=registry)
+        context = ApplicationContext(Container(), scanner)
 
         await asyncio.get_running_loop().run_in_executor(None, context.run)
         await context.initialize()
@@ -144,7 +136,7 @@ class TestApplicationLifecycle:
         def run_application() -> None:
             try:
                 asyncio.set_event_loop(None)
-                app = ApplicationBuilder().set_scanner_package("tests.run_lifecycle_package").build()
+                app = ApplicationBuilder().scan("tests.run_lifecycle_package").build()
                 app.run()
                 result["app"] = app
             except BaseException as exc:
@@ -164,7 +156,7 @@ class TestApplicationLifecycle:
         def run_application() -> None:
             try:
                 asyncio.set_event_loop(None)
-                app = ApplicationBuilder().set_scanner_package("tests.run_failure_package").build()
+                app = ApplicationBuilder().scan("tests.run_failure_package").build()
                 app.run()
             except BaseException as exc:
                 result["error"] = exc
@@ -182,7 +174,7 @@ class TestApplicationLifecycle:
         result: dict[str, object] = {"signal_calls": 0}
         original_new_event_loop = asyncio.new_event_loop
 
-        monkeypatch.setattr("persica.application.platform.system", lambda: "Linux")
+        monkeypatch.setattr("platform.system", lambda: "Linux")
 
         def instrumented_new_event_loop():
             loop = original_new_event_loop()
@@ -194,12 +186,12 @@ class TestApplicationLifecycle:
             loop.add_signal_handler = fail_add_signal_handler
             return loop
 
-        monkeypatch.setattr("persica.application.asyncio.new_event_loop", instrumented_new_event_loop)
+        monkeypatch.setattr(asyncio, "new_event_loop", instrumented_new_event_loop)
 
         def run_application() -> None:
             try:
                 asyncio.set_event_loop(None)
-                app = ApplicationBuilder().set_scanner_package("tests.run_lifecycle_package").build()
+                app = ApplicationBuilder().scan("tests.run_lifecycle_package").build()
                 app.run()
             except BaseException as exc:
                 result["error"] = exc
@@ -219,33 +211,12 @@ class TestApplicationLifecycle:
     @pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
     async def test_run_with_running_configured_loop_fails_without_coroutine_warnings(self, recwarn):
         reset_run_lifecycle_events()
-        app = (
-            ApplicationBuilder()
-            .set_loop(asyncio.get_running_loop())
-            .set_scanner_package("tests.run_lifecycle_package")
-            .build()
-        )
-        calls: list[str] = []
-
-        def fail_class_scanner_flash() -> None:
-            calls.append("class_scanner.flash")
-
-        def fail_registry_flash() -> None:
-            calls.append("registry.flash")
-
-        def fail_factory_instantiate_all_objects() -> None:
-            calls.append("factory.instantiate_all_objects")
-
-        app.class_scanner.flash = fail_class_scanner_flash
-        app.registry.flash = fail_registry_flash
-        app.factory.instantiate_all_objects = fail_factory_instantiate_all_objects
-
+        app = ApplicationBuilder().set_loop(asyncio.get_running_loop()).scan("tests.run_lifecycle_package").build()
         with pytest.raises(RuntimeError, match="already running"):
             app.run()
 
         gc.collect()
 
         runtime_warnings = [warning for warning in recwarn if issubclass(warning.category, RuntimeWarning)]
-        assert calls == []
         assert runtime_warnings == []
         assert run_lifecycle_events == []

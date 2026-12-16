@@ -1,8 +1,8 @@
-from persica.factory.component import AsyncInitializingComponent
+from persica import AsyncComponent
 from tests.lifecycle_rescan_package import events
 
 
-class RescanLifecycleComponent(AsyncInitializingComponent):
+class RescanLifecycleComponent(AsyncComponent):
     async def initialize(self):
         events.append("initialize:rescan")
 

@@ -3,7 +3,7 @@ import sys
 
 import pytest
 
-from persica.applicationbuilder import ApplicationBuilder
+from persica import ApplicationBuilder
 
 
 @pytest.fixture(scope="session")
@@ -15,4 +15,4 @@ def event_loop(request):
 
 @pytest.fixture
 async def app():
-    return ApplicationBuilder().set_scanner_package("tests.test_package").build()
+    return ApplicationBuilder().scan("tests.test_package").build()

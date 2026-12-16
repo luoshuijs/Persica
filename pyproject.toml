@@ -4,11 +4,12 @@ version = "0.1.0a5"
 authors = [
     {name = "luoshuijs", email = "luoshuijs@outlook.com"},
 ]
-description = "Automatic framework for Pythone"
+description = "Python dependency injection with automatic component discovery and asynchronous lifecycle management"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "networkx>=3.3",
+    "typing-extensions>=4.0.0; python_version < '3.11'",
 ]
 
 [dependency-groups]

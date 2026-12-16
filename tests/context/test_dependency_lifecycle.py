@@ -1,7 +1,27 @@
 import pytest
 
-from persica import AsyncComponent, Container, providers
-from persica.lifecycle import LifecycleManager
+from persica import ApplicationBuilder, AsyncComponent, Container, providers
+from tests.site_components import Command, CommandProcessor
+
+
+@pytest.mark.parametrize("scan", [False, True])
+async def test_async_processor_is_ready_before_the_processed_component(scan):
+    container = Container()
+    builder = ApplicationBuilder().container(container)
+    if scan:
+        builder.scan("tests.site_components")
+    else:
+        container.register(Command)
+        container.register(CommandProcessor)
+    app = builder.build()
+    app.context.run()
+    await app.initialize()
+    try:
+        command = container.resolve(Command)
+        assert command.processor is container.resolve(CommandProcessor)
+        assert command.ready
+    finally:
+        await app.shutdown()
 
 
 async def test_resource_order_through_an_intermediate_plain_class():
@@ -35,11 +55,10 @@ async def test_resource_order_through_an_intermediate_plain_class():
         repository = providers.Singleton(Repository)
         consumer = providers.Singleton(Consumer)
 
-    container = Services()
-    container.instantiate_all()
-    lifecycle = LifecycleManager(container)
-    await lifecycle.initialize()
-    await lifecycle.shutdown()
+    app = ApplicationBuilder().container(Services()).build()
+    app.context.run()
+    await app.initialize()
+    await app.shutdown()
     assert events == ["open", "start", "stop", "close"]
 
 
@@ -73,10 +92,10 @@ async def test_collections_wait_for_each_site_and_stop_before_the_sites():
     services.register(Manager)
     services.register(First)
     services.register(Second)
-    services.instantiate_all()
-    lifecycle = LifecycleManager(services)
-    await lifecycle.initialize()
-    await lifecycle.shutdown()
+    app = ApplicationBuilder().container(services).build()
+    app.context.run()
+    await app.initialize()
+    await app.shutdown()
     assert set(events[:2]) == {("start", First), ("start", Second)}
     assert events[2:4] == ["ready", "exiting"]
     assert set(events[4:]) == {("stop", First), ("stop", Second)}
@@ -112,11 +131,11 @@ async def test_initialization_error_cleans_up_the_attempted_groups_in_reverse():
     container = Container()
     for cls in (Consumer, Failing, Client):
         container.register(cls)
-    container.instantiate_all()
-    lifecycle = LifecycleManager(container)
+    app = ApplicationBuilder().container(container).build()
+    app.context.run()
     with pytest.raises(RuntimeError, match="failed to start"):
-        await lifecycle.initialize()
-    await lifecycle.shutdown()
+        await app.initialize()
+    await app.shutdown()
     assert events == ["connect", "recover", "disconnect"]
 
 

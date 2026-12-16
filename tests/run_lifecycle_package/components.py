@@ -1,11 +1,10 @@
 import asyncio
 
-from persica.application import Application
-from persica.factory.component import AsyncInitializingComponent
+from persica import Application, AsyncComponent
 from tests.run_lifecycle_package import events
 
 
-class RunLifecycleComponent(AsyncInitializingComponent):
+class RunLifecycleComponent(AsyncComponent):
     def __init__(self, application: Application):
         self.application = application
 

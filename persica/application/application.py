@@ -11,37 +11,21 @@ if TYPE_CHECKING:
     from asyncio import AbstractEventLoop
     from logging import Logger
 
-    from persica.context.application import ApplicationContext
-    from persica.factory.abstract import AbstractAutowireCapableFactory
-    from persica.factory.registry import DefinitionRegistry
-    from persica.scanner.path import ClassPathScanner
+    from persica.application.context import ApplicationContext
 
-_LOGGER = get_logger(__name__, "DefinitionRegistry")
+_LOGGER = get_logger(__name__, "Application")
 
 
 class Application:
     _logger: "Logger" = _LOGGER
 
-    def __init__(
-        self,
-        factory: "AbstractAutowireCapableFactory",
-        class_scanner: "ClassPathScanner",
-        registry: "DefinitionRegistry",
-        context_class: type["ApplicationContext"],
-        loop: "AbstractEventLoop | None" = None,
-    ) -> None:
+    def __init__(self, context: "ApplicationContext", loop: "AbstractEventLoop | None" = None) -> None:
         self.loop = loop
         self._owns_loop = False
-        self.factory = factory
-        self.class_scanner = class_scanner
-        self.registry = registry
-        self.context = context_class(factory=self.factory, class_scanner=self.class_scanner, registry=self.registry)
-        self.factory.add_external_object(self.context)
-        self.factory.add_external_object(self)
-        self.factory._publish_objects(self)
-
-    def provide_objects(self) -> list[object]:
-        return []
+        self.context = context
+        self.container = context.container
+        self.container.provide(context)
+        self.container.provide(self)
 
     def run(self) -> None:
         self._logger.info("Application Run")
@@ -52,8 +36,6 @@ class Application:
         if loop.is_running():
             raise RuntimeError("Application.run() requires a configured event loop that is not already running")
 
-        self.context.run()
-
         primary_error: Exception | None = None
         if platform.system() != "Windows" and threading.current_thread() is threading.main_thread():
             stop_signals = (signal.SIGINT, signal.SIGTERM, signal.SIGABRT)
@@ -61,6 +43,7 @@ class Application:
             for sig in stop_signals or []:
                 loop.add_signal_handler(sig, self._raise_system_exit)
         try:
+            self.context.run()
             loop.run_until_complete(self.initialize())
             loop.run_forever()
         except (KeyboardInterrupt, SystemExit):

@@ -1,10 +1,10 @@
 import asyncio
 
-from persica.factory.component import AsyncInitializingComponent
+from persica import AsyncComponent
 from tests.lifecycle_same_order_failure_package import events, get_initialize_gate
 
 
-class BlockingComponent(AsyncInitializingComponent, order=10):
+class BlockingComponent(AsyncComponent, order=10):
     async def initialize(self):
         events.append("initialize:blocking:start")
         try:
@@ -18,7 +18,7 @@ class BlockingComponent(AsyncInitializingComponent, order=10):
         events.append("shutdown:blocking")
 
 
-class TriggeringFailureComponent(AsyncInitializingComponent, order=10):
+class TriggeringFailureComponent(AsyncComponent, order=10):
     async def initialize(self):
         events.append("initialize:failing")
         raise RuntimeError("same-order initialize failed")
