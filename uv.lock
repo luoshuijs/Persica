@@ -321,7 +321,7 @@ wheels = [
 
 [[package]]
 name = "persica"
-version = "0.1.0a5"
+version = "1.0.0"
 source = { editable = "." }
 dependencies = [
     { name = "typing-extensions", marker = "python_full_version < '3.11'" },
