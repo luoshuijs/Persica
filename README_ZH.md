@@ -86,6 +86,8 @@ assert manager.sites == [services.resolve(Gallery)]
 
 显式声明优先于同类型的扫描结果，重复显式注册会报错。测试可用 `Services(overrides={Settings: Settings()})` 在首次解析前替换依赖，替换仅影响当前容器，实例由调用方负责释放。
 
+从 `persica` 导入 `Phase` 后，可用 `class Catalog(AsyncComponent, phase=Phase.SERVICE):` 声明优先级。依赖已就绪时，阶段顺序为 `DEPENDENCY`、`REPOSITORY`、`SERVICE`、`COMMAND`、`JOB`。`phase=` 和数字 `order=` 只能选一个。未指定且未继承优先级的组件默认为 0。
+
 应用先启动依赖，再启动使用方。依赖已就绪的组件按 `__order__` 从小到大启动，相同优先级的组件并发初始化，关闭时按已尝试启动的批次逆序执行。构造器循环依赖会引发 `CircularDependencyError` 并附上依赖路径。
 
 ## 扫描缓存

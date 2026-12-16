@@ -5,6 +5,7 @@ from persica import providers
 from persica.components import AsyncComponent, Component, PostProcessor
 from persica.container import Container
 from persica.exceptions import AmbiguousDependencyException, CircularDependencyError, NoSuchParameterException
+from persica.phase import Phase
 
 if TYPE_CHECKING:
     from persica.application import Application, ApplicationBuilder, ApplicationContext
@@ -18,6 +19,7 @@ __all__ = [
     "CircularDependencyError",
     "Component",
     "Container",
+    "Phase",
     "PostProcessor",
     "NoSuchParameterException",
     "providers",

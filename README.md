@@ -110,6 +110,8 @@ To mix declarations and scanning, replace `services.register(Gallery)` with `.sc
 
 Explicit declarations take priority over scanned classes of the same type. Duplicate explicit registrations raise an error. Tests can replace a dependency before resolution with `Services(overrides={Settings: Settings()})`. Overrides are borrowed instances local to that container.
 
+Import `Phase` from `persica` and use `class Catalog(AsyncComponent, phase=Phase.SERVICE):` to choose a named priority. Among ready components the phases run in ascending order from `DEPENDENCY` through `REPOSITORY`, `SERVICE`, `COMMAND` and `JOB`. Use either `phase=` or a numeric `order=`. Components without an explicit or inherited priority default to 0.
+
 Dependencies start before their consumers. Among ready components, lower `__order__` values run first and ties start concurrently. Shutdown reverses the attempted groups. Constructor cycles raise `CircularDependencyError` with the dependency path.
 
 ## Scan cache
