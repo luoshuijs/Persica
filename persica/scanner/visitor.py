@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 if TYPE_CHECKING:
     from _ast import expr
@@ -7,9 +7,15 @@ if TYPE_CHECKING:
     from persica.scanner.graph import ClassGraph
 
 
+class ClassMetadata(NamedTuple):
+    name: str
+    parents: tuple[str, ...]
+
+
 class ClassVisitor(ast.NodeVisitor):
     def __init__(self, graph: "ClassGraph", module_prefix: str, is_package: bool = False):
         self.graph = graph
+        self.classes: list[ClassMetadata] = []
         self.imports: dict[str, str] = {}  # 映射本地名称到完整的模块路径
         self.module_prefix = module_prefix  # 当前模块的完整路径
         self.is_package = is_package
@@ -27,7 +33,6 @@ class ClassVisitor(ast.NodeVisitor):
                 local_name = alias.asname or alias.name
                 full_name = f"{module}.{alias.name}"
                 self.imports[local_name] = full_name
-        self.generic_visit(node)
 
     def _resolve_import_from_module(self, node: ast.ImportFrom) -> str:
         module = node.module or ""
@@ -50,7 +55,12 @@ class ClassVisitor(ast.NodeVisitor):
         for alias in node.names:
             local_name = alias.asname or alias.name
             self.imports[local_name] = alias.name  # 直接存储模块的完整路径
-        self.generic_visit(node)
+
+    def visit_FunctionDef(self, _node: ast.FunctionDef) -> None:
+        pass
+
+    def visit_AsyncFunctionDef(self, _node: ast.AsyncFunctionDef) -> None:
+        pass
 
     def visit_ClassDef(self, node):
         """
@@ -62,9 +72,8 @@ class ClassVisitor(ast.NodeVisitor):
             parent_full_name = self.resolve_full_name(base)
             if parent_full_name:
                 parent_names.add(parent_full_name)
-        # 传递 module_path 参数到 add_class 方法
+        self.classes.append(ClassMetadata(class_name, tuple(parent_names)))
         self.graph.add_class(class_name, parent_names, self.module_prefix)
-        self.generic_visit(node)
 
     def resolve_full_name(self, node: "expr") -> str | None:
         """

@@ -1,3 +1,5 @@
+import os
+
 import pytest
 
 from persica.scanner.path import ClassPathScanner
@@ -16,3 +18,45 @@ def test_overlapping_roots_visit_each_module_once(child_first):
             f"{parent}.module_a",
             f"{child}.module_b",
         }
+
+
+def test_rescan_detects_equal_size_edit_with_unchanged_timestamp(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(tmp_path))
+    path = tmp_path / "changing_component.py"
+    path.write_text("class Leaf(Left): pass", encoding="utf-8")
+    scanner = ClassPathScanner(["changing_component"])
+    scanner.flash()
+    assert scanner.get_modules_to_import("changing_component.Left") == {"changing_component"}
+
+    stat = path.stat()
+    path.write_text("class Leaf(Next): pass", encoding="utf-8")
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    scanner.flash()
+
+    assert scanner.get_modules_to_import("changing_component.Left") == set()
+    assert scanner.get_modules_to_import("changing_component.Next") == {"changing_component"}
+
+
+def test_rescan_handles_broken_repaired_deleted_and_new_modules(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(tmp_path))
+    package = tmp_path / "changing_namespace"
+    package.mkdir()
+    path = package / "leaf.py"
+    path.write_text("from .base import Parent\nclass Child(Parent): pass", encoding="utf-8")
+    scanner = ClassPathScanner(["changing_namespace"])
+    base = "changing_namespace.base.Parent"
+    scanner.flash()
+    assert scanner.get_modules_to_import(base) == {"changing_namespace.leaf"}
+
+    path.write_text("class Broken(", encoding="utf-8")
+    scanner.flash()
+    assert scanner.get_modules_to_import(base) == set()
+
+    path.write_text("from .base import Parent\nclass Fixed(Parent): pass", encoding="utf-8")
+    scanner.flash()
+    assert scanner.class_graph.find_all_descendants(base) == {"changing_namespace.leaf.Fixed"}
+
+    path.rename(package / "moved.py")
+    scanner.flash()
+    assert scanner.scanned_modules == ["changing_namespace.moved"]
+    assert scanner.get_modules_to_import(base) == {"changing_namespace.moved"}

@@ -15,3 +15,26 @@ def test_source_discovery_does_not_execute_unrelated_initializers(tmp_path, monk
     assert scanner.scanned_modules == ["source_tree", "source_tree.child", "source_tree.child.leaf"]
     assert scanner.get_modules_to_import("source_tree.base.Base") == {"source_tree.child.leaf"}
     assert "source_tree.child.Shadowed" not in scanner.class_graph.class_to_module
+
+
+def test_disk_cache_rebuilds_after_source_change_and_corruption(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(tmp_path))
+    directory = tmp_path / "cache"
+    source = tmp_path / "persisted.py"
+    source.write_text("class Leaf(Left): pass", encoding="utf-8")
+
+    def scan():
+        scanner = ClassPathScanner(["persisted"], cache_dir=directory)
+        scanner.flash()
+        return scanner
+
+    assert scan().get_modules_to_import("persisted.Left") == {"persisted"}
+    (cache,) = directory.iterdir()
+    assert scan().get_modules_to_import("persisted.Left") == {"persisted"}
+    source.write_text("class Leaf(Next): pass", encoding="utf-8")
+    updated = scan()
+    assert updated.get_modules_to_import("persisted.Left") == set()
+    assert updated.get_modules_to_import("persisted.Next") == {"persisted"}
+    cache.write_bytes(b"corrupt")
+    assert scan().get_modules_to_import("persisted.Next") == {"persisted"}
+    assert cache.read_bytes() != b"corrupt"

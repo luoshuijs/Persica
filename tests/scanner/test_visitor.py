@@ -34,6 +34,31 @@ class Derived(om.BaseClass):
 
 
 class TestClassVisitor:
+    def test_only_module_bindings_contribute_to_inheritance(self):
+        tree = ast.parse("""
+from framework import Base
+
+def helper():
+    from local import Base
+    class Nested(Base): pass
+
+async def other():
+    from async_local import Base
+
+class Container:
+    from container import Base
+    class Inner(Base): pass
+
+if enabled:
+    class Component(Base): pass
+""")
+        graph = ClassGraph()
+        ClassVisitor(graph, "example").visit(tree)
+
+        assert graph.get_modules_to_import("framework.Base") == {"example"}
+        assert graph.find_all_descendants("framework.Base") == {"example.Component"}
+        assert set(graph.class_to_module) == {"example.Container", "example.Component"}
+
     def test_visit_simple_class(self):
         tree = ast.parse(test_visit_simple_class_source_code)
         graph = ClassGraph()
