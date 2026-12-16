@@ -1,13 +1,12 @@
-<h1 style="text-align: center;">Persica</h1>
+# Persica
 
-<div style="text-align: center;">
-<img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="">
-<img src="https://img.shields.io/badge/works%20on-my%20machine-brightgreen" alt="">
-<img src="https://img.shields.io/badge/status-%E5%92%95%E5%92%95%E5%92%95-blue" alt="">
-<a href="https://black.readthedocs.io/en/stable/index.html"><img src="https://img.shields.io/badge/code%20style-black-000000.svg" alt="code_style" /></a>
-</div>
+![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+![Works on my machine](https://img.shields.io/badge/works%20on-my%20machine-brightgreen)
+![Status: 咕咕咕](https://img.shields.io/badge/status-%E5%92%95%E5%92%95%E5%92%95-blue)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 
-# 介绍
+## 介绍
+
 > Persica 这个名字来源于作者最喜欢的角色的拉丁文名，该角色具有鲜明的外貌特点。
 >
 > *雪霁梅花开，春来蝴蝶飞*。
@@ -17,11 +16,11 @@
 本框架的设计灵感来源于 [spring-framework](https://github.com/spring-projects/)
 特别是对于其强大的自动装配功能受到震撼。
 
-## 迁移到容器接口
+## 从 0.1 迁移到 1.0
 
-旧版导入路径和工厂接口已移除。应用代码从 `persica` 顶层导入所需类型。
+1.0 移除了旧版导入路径和工厂接口。应用代码从 `persica` 顶层导入所需类型。
 
-| 原接口 | 容器接口 |
+| 0.1 | 1.0 |
 | --- | --- |
 | 继承 Builder 并设置 `_application_class` | `ApplicationBuilder(MyApp)` |
 | `set_scanner_package()`、`set_scanner_packages()` | `scan("app", "plugins")` |
