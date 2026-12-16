@@ -37,14 +37,18 @@ class TestScannerRoots:
             "tests.sample_relative_package.child.RelativeChild",
         ) in scanner.class_graph.graph.edges
 
-    def test_flash_scans_namespace_package_root(self):
-        scanner = ClassPathScanner(default_base_packages=["sample_namespace_package"])
+    def test_flash_scans_namespace_package_root(self, tmp_path, monkeypatch):
+        package = tmp_path / "isolated_scan_namespace"
+        package.mkdir()
+        (package / "child_module.py").write_text(
+            "class NamespaceBase: pass\nclass NamespaceChild(NamespaceBase): pass\n", encoding="utf-8"
+        )
+        monkeypatch.syspath_prepend(str(tmp_path))
+        scanner = ClassPathScanner(default_base_packages=["isolated_scan_namespace"])
 
         scanner.flash()
 
-        assert "sample_namespace_package.child_module" in scanner.scanned_modules
-        assert "sample_namespace_package.child_module.NamespaceBase" in scanner.class_graph.graph.nodes
-        assert (
-            "sample_namespace_package.child_module.NamespaceBase",
-            "sample_namespace_package.child_module.NamespaceChild",
-        ) in scanner.class_graph.graph.edges
+        assert scanner.scanned_modules == ["isolated_scan_namespace.child_module"]
+        assert scanner.class_graph.find_all_descendants("isolated_scan_namespace.child_module.NamespaceBase") == {
+            "isolated_scan_namespace.child_module.NamespaceChild"
+        }
