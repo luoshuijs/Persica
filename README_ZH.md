@@ -17,87 +17,92 @@
 本框架的设计灵感来源于 [spring-framework](https://github.com/spring-projects/)
 特别是对于其强大的自动装配功能受到震撼。
 
-## 快速开始
+## 迁移到容器接口
 
-`build()` 是同步的，只负责构造应用对象。`run()` 会使用已配置的事件循环；如果没有提供，就在运行时自行创建，并在应用停止前持续运行。如果你传入了自己的事件循环，它不能已经处于运行状态。
+旧版导入路径和工厂接口已移除。应用代码从 `persica` 顶层导入所需类型。
 
-```python
-from persica.applicationbuilder import ApplicationBuilder
+| 原接口 | 容器接口 |
+| --- | --- |
+| 继承 Builder 并设置 `_application_class` | `ApplicationBuilder(MyApp)` |
+| `set_scanner_package()`、`set_scanner_packages()` | `scan("app", "plugins")` |
+| `BaseComponent`、`AsyncInitializingComponent` | `Component`、`AsyncComponent` |
+| `InterfaceFactory[T].get_object(obj)` | `PostProcessor[T].process(instance)`，返回处理后的实例 |
+| `app.factory.get_object(T)` | `app.container.resolve(T)`，未找到时抛出 `NoSuchParameterException` |
+| 遍历单例字典 | 构造器注入 `list[T]` 或调用 `app.container.resolve_all(T)` |
 
-app = ApplicationBuilder().set_scanner_package("example_app").build()
+自定义 `Application` 构造器接收 `context` 和 `loop`，并调用 `super().__init__(context=context, loop=loop)`。对象创建交给 Provider，构造后的处理交给 PostProcessor。
 
-# 会一直阻塞到应用停止，例如按下 Ctrl+C。
-app.run()
-```
+## 容器与应用装配
 
-```python
-# example_app/components.py
-from persica.factory.component import AsyncInitializingComponent
-
-
-class HelloComponent(AsyncInitializingComponent):
-    async def initialize(self):
-        print("Persica is running")
-
-    async def shutdown(self):
-        print("Persica stopped")
-```
-
-## 应用级资源发布
-
-应用对象可以通过 `Application.provide_objects()` 发布运行时资源，这些资源会和组件发布的资源一样参与注入。它们在 `build()` 完成后就已经可用，不需要等到 `run()` 开始。
+自定义应用可以直接使用 `ApplicationBuilder(MyApp).scan("example_app").build()`。每个应用通过 `app.container` 访问自己的容器。
 
 ```python
-# example_app/application.py
-from persica import inject
-from persica.application import Application
-from persica.applicationbuilder import ApplicationBuilder
+from persica import Application, ApplicationBuilder, Component, Container, providers
 
 
-class GreetingService:
-    def greet(self) -> str:
-        return "hello from the application"
+class Settings:
+    pass
 
 
-class ExampleApplication(Application):
-    def __init__(self, *args, **kwargs):
-        self.greeting_service = GreetingService()
-        super().__init__(*args, **kwargs)
-
-    def provide_objects(self) -> list[GreetingService]:
-        return [self.greeting_service]
+class Site(Component, abstract=True):
+    pass
 
 
-class ExampleApplicationBuilder(ApplicationBuilder):
-    _application_class = ExampleApplication
+class Gallery(Site):
+    pass
+
+
+class SitesManager:
+    def __init__(self, sites: list[Site], settings: Settings):
+        self.sites = sites
+        self.settings = settings
+
+
+class Services(Container):
+    settings = providers.Singleton(Settings)
+    manager = providers.Singleton(SitesManager)
+
+
+class MyApp(Application):
+    pass
+
+
+services = Services()
+services.register(Gallery)
+app = ApplicationBuilder(MyApp).container(services).build()
+manager = services.resolve(SitesManager)
+assert manager.sites == [services.resolve(Gallery)]
 ```
+
+容器也可以独立使用。用 `register(cls)` 注册单例，用 `provide(instance)` 提供已有实例。当多个实现匹配时，可用 `bind(Base, Implementation)` 指定默认实现。`resolve_all(Site)` 和构造器参数 `list[Site]` 会获取所有匹配的实现，无匹配时返回空列表。公共基类可以用 `abstract=True` 跳过扫描注册，子类仍可被发现。
+
+若要混合使用声明和扫描，可移除 `services.register(Gallery)`，在 Builder 上调用 `.scan("example_app")`，将站点实现放在该包中，等扫描完成后再解析依赖这些站点的对象。`app.run()` 会在初始化前完成扫描和装配。接入已有事件循环时，先调用 `app.context.run()`，再执行 `await app.initialize()`，并在 `finally` 中执行 `await app.shutdown()`。重新扫描前应先关闭应用。重新扫描会重建托管单例，保留显式注册和外部实例。
+
+| 声明 | 生命周期 |
+| --- | --- |
+| `providers.Singleton(Service)` | 每个容器一个实例，重新扫描时重建 |
+| `providers.Factory(Request)` | 每次解析创建新实例，不参与生命周期管理 |
+| `providers.Object(instance)` | 使用同一声明的容器共享该实例，由提供者负责释放 |
+| `providers.Resource(Client)` | 应用负责调用单例的异步 `initialize()` 和 `shutdown()` |
+
+显式声明优先于同类型的扫描结果，重复显式注册会报错。测试可用 `Services(overrides={Settings: Settings()})` 在首次解析前替换依赖，替换仅影响当前容器，实例由调用方负责释放。
+
+应用先启动依赖，再启动使用方。依赖已就绪的组件按 `__order__` 从小到大启动，相同优先级的组件并发初始化，关闭时按已尝试启动的批次逆序执行。构造器循环依赖会引发 `CircularDependencyError` 并附上依赖路径。
+
+## 扫描缓存
+
+同一个扫描器会复用未修改模块的类和继承关系。若要在进程重启后复用这些信息，可指定一个仅由应用用户写入的缓存目录。
 
 ```python
-# example_app/components.py
-from persica import inject
-from persica.factory.component import AsyncInitializingComponent
+from pathlib import Path
+from persica import ApplicationBuilder
 
-from example_app.application import GreetingService
-
-
-class GreetingPrinter(AsyncInitializingComponent):
-    greeting_service: GreetingService = inject()
-
-    async def initialize(self):
-        print(self.greeting_service.greet())
+app = (
+    ApplicationBuilder()
+    .scan("example_app")
+    .set_scanner_cache_dir(Path.home() / ".cache" / "example_app" / "persica")
+    .build()
+)
 ```
 
-```python
-# example_app/main.py
-from example_app.application import ExampleApplicationBuilder
-
-
-app = ExampleApplicationBuilder().set_scanner_package("example_app").build()
-
-# build() 仍然是同步的；run() 负责启动初始化并阻塞运行。
-app.run()
-```
-
-## Future
-- [ ] 支持完整路径扫描
-- [ ] 支持自定义工厂装配
+磁盘缓存默认关闭。每次扫描仍会读取源码并校验内容摘要。缓存不可用时会回退到源码解析。重新扫描不会重新加载已导入的 Python 模块。
