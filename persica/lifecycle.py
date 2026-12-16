@@ -41,10 +41,18 @@ class LifecycleManager:
         self._container = container
         self._started: list[list[Any]] | None = None
         self._closed = False
+        self._active = False
 
-    def prepare(self) -> None:
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    def ensure_idle(self) -> None:
         if self._started is not None:
             raise RuntimeError("Shut down the active application before rebuilding it")
+
+    def prepare(self) -> None:
+        self.ensure_idle()
         self._closed = False
 
     async def initialize(self) -> None:
@@ -63,7 +71,10 @@ class LifecycleManager:
                 await asyncio.gather(*tasks, return_exceptions=True)
                 raise
 
+        self._active = True
+
     async def shutdown(self) -> None:
+        self._active = False
         if self._closed:
             return
         groups = self._started if self._started is not None else _groups(self._container)

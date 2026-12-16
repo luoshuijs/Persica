@@ -32,22 +32,72 @@ class Container:
         self._index: ResolutionIndex | None = None
         self.dependencies: dict[type, set[type]] = {}
         self._creating: dict[type, set[type]] = {}
+        self._implicit: set[type] = set()
         self._bindings: dict[type, type] = {}
         self._registered: dict[type, ObjectDefinition] = {}
         self._definitions: dict[type, ObjectDefinition] = {}
         self._instances: dict[type, object] = {}
         self._provided: dict[type, object] = {}
+        self._runtime: set[type] = set()
         self._scanned = False
 
         for declaration in self._declarations:
             declaration.register(self)
         if overrides:
-            for cls, instance in overrides.items():
-                if instance is None or not isinstance(instance, cls):
-                    raise TypeError(f"Override must be an instance of {cls.__name__}")
-                self._provided[cls] = instance
-                self._definitions.pop(cls, None)
-                self._registered.pop(cls, None)
+            self._override(overrides)
+
+    def _override(self, overrides: Mapping[type, object]) -> None:
+        for cls, value in overrides.items():
+            previous = self._bindings.pop(cls, None)
+            if previous in self._implicit and previous not in self._bindings.values():
+                self._implicit.remove(previous)
+                self._registered.pop(previous)
+                self._definitions.pop(previous)
+            self._implicit.discard(cls)
+            self._definitions.pop(cls, None)
+            self._registered.pop(cls, None)
+            self._provided.pop(cls, None)
+            if isinstance(value, (providers.Singleton, providers.Resource, providers.Factory)):
+                if not issubclass(value.cls, cls):
+                    raise TypeError(f"Override must provide a subtype of {cls.__name__}")
+                value.register(self)
+                if value.cls is not cls:
+                    self.bind(cls, value.cls)
+                    self._implicit.add(value.cls)
+                continue
+            instance = value.instance if isinstance(value, providers.Object) else value
+            if instance is None or not isinstance(instance, cls):
+                raise TypeError(f"Override must be an instance of {cls.__name__}")
+            self._provided[cls] = instance
+        self._index = None
+
+    def fork(self, *, overrides: Mapping[type, object] | None = None) -> Container:
+        """Copy registrations and borrowed values, excluding application runtime and singleton state."""
+        child = Container()
+        child._implicit = self._implicit.copy()
+        child._registered = self._registered.copy()
+        child._definitions = self._definitions.copy()
+        child._scanned = self._scanned
+        child._bindings = self._bindings.copy()
+        child._provided = {cls: obj for cls, obj in self._provided.items() if cls not in self._runtime}
+        if overrides:
+            child._override(overrides)
+        return child
+
+    def request_container(self) -> Container:
+        """Borrow assembled singletons and retain factory lifetimes for a request."""
+        child = Container()
+        child._bindings = self._bindings.copy()
+        child._provided = self._provided.copy()
+        child._runtime = self._runtime.copy()
+        for cls, definition in self._definitions.items():
+            if definition.transient:
+                child.register(cls, transient=True)
+            elif cls in self._instances:
+                child._provided[cls] = self._instances[cls]
+            else:
+                raise RuntimeError("Assemble the application before opening a request scope")
+        return child
 
     def register(self, cls: type, *, transient: bool = False, resource: bool = False) -> None:
         """Register a class for constructor injection, independent of scanning."""
@@ -62,12 +112,14 @@ class Container:
         self._registered[cls] = self._definitions[cls] = definition
         self._index = None
 
-    def provide(self, instance: object) -> None:
-        """Supply an existing instance whose lifecycle belongs to the caller."""
+    def provide(self, instance: object, *, runtime: bool = False) -> None:
+        """Borrow an instance from the caller. Runtime values stay out of forks."""
         if instance is None:
             raise TypeError("Cannot provide None as a dependency")
         self._check_available(type(instance))
         self._provided[type(instance)] = instance
+        if runtime:
+            self._runtime.add(type(instance))
         self._index = None
 
     def bind(self, interface: type[T], implementation: type[T]) -> None:
@@ -81,6 +133,7 @@ class Container:
             self._registered[implementation] = self._definitions[implementation]
         elif implementation not in self._provided:
             self.register(implementation)
+            self._implicit.add(implementation)
         self._bindings[interface] = implementation
 
     def _check_available(self, cls: type) -> None:

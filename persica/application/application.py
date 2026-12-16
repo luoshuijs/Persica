@@ -1,17 +1,29 @@
 import asyncio
 import platform
 import signal
+import sys
 import threading
 from collections.abc import Sequence
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
+from persica.lifecycle import LifecycleManager
 from persica.utils.logging import get_logger
 
 if TYPE_CHECKING:
     from asyncio import AbstractEventLoop
+    from collections.abc import AsyncIterator
     from logging import Logger
+    from types import TracebackType
 
     from persica.application.context import ApplicationContext
+    from persica.container import Container
+    from persica.module import Module
+
+if sys.version_info >= (3, 11):
+    from typing import Self
+else:
+    from typing_extensions import Self
 
 _LOGGER = get_logger(__name__, "Application")
 
@@ -24,8 +36,54 @@ class Application:
         self._owns_loop = False
         self.context = context
         self.container = context.container
-        self.container.provide(context)
-        self.container.provide(self)
+        self.container.provide(context, runtime=True)
+        self.container.provide(self, runtime=True)
+
+    async def __aenter__(self) -> Self:
+        self.context.lifecycle.ensure_idle()
+        try:
+            self.context.run()
+            await self.initialize()
+        except BaseException:
+            await self._cleanup_after_error()
+            raise
+        return self
+
+    async def _cleanup_after_error(self) -> None:
+        try:
+            await self.shutdown()
+        except Exception:
+            self._logger.exception("Shutdown failed while handling an application error")
+
+    async def __aexit__(
+        self, exc_type: type[BaseException] | None, exc: BaseException | None, traceback: "TracebackType | None"
+    ) -> None:
+        if exc is None:
+            await self.shutdown()
+        else:
+            await self._cleanup_after_error()
+
+    @asynccontextmanager
+    async def scope(self, *modules: "Module") -> "AsyncIterator[Container]":
+        """Borrow application singletons and manage request-local registrations."""
+        if not self.context.lifecycle.active:
+            raise RuntimeError("Request scopes require an initialized application")
+        child = self.container.request_container()
+        lifecycle = LifecycleManager(child)
+        try:
+            for module in modules:
+                module.configure(child)
+            child.instantiate_all()
+            await lifecycle.initialize()
+            yield child
+        except BaseException:
+            try:
+                await lifecycle.shutdown()
+            except Exception:
+                self._logger.exception("Request shutdown failed while handling an error")
+            raise
+        else:
+            await lifecycle.shutdown()
 
     def run(self) -> None:
         self._logger.info("Application Run")

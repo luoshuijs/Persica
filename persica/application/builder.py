@@ -12,6 +12,8 @@ from persica.scanner.path import ClassPathScanner
 if TYPE_CHECKING:
     from asyncio import AbstractEventLoop
 
+    from persica.module import Module
+
 if sys.version_info >= (3, 11):
     from typing import Self
 else:
@@ -34,11 +36,17 @@ class ApplicationBuilder(Generic[AppT]):
         self._context_class = ApplicationContext
         self._container: Container | None = None
         self._loop: AbstractEventLoop | None = None
+        self._modules: list[Module] = []
         self._scanner_packages: list[str] = []
         self._scanner_cache_dir: Path | None = None
 
     def container(self, container: Container) -> Self:
         self._container = container
+        return self
+
+    def install(self, *modules: Module) -> Self:
+        """Configure modules in installation order on each build."""
+        self._modules.extend(modules)
         return self
 
     def scan(self, *packages: str) -> Self:
@@ -58,10 +66,12 @@ class ApplicationBuilder(Generic[AppT]):
         return self
 
     def build(self) -> AppT:
-        if not self._scanner_packages and self._container is None:
+        if not self._scanner_packages and self._container is None and not self._modules:
             raise RuntimeError("No scanner packages specified")
 
         container = self._container if self._container is not None else Container()
+        for module in self._modules:
+            module.configure(container)
         scanner = None
         if self._scanner_packages:
             scanner = ClassPathScanner(self._scanner_packages.copy(), cache_dir=self._scanner_cache_dir)

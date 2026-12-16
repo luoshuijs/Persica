@@ -99,7 +99,7 @@ assert manager.sites == [services.resolve(Gallery)]
 
 A container also works on its own. Use `register(cls)` for a singleton, `provide(instance)` for an existing object, and `bind(Base, Implementation)` to select a default when several classes match. `resolve_all(Site)` and constructor parameters annotated with `list[Site]` include all matching registrations. An empty set yields an empty list. Mark a common base with `abstract=True` to exclude it from scanning while keeping its concrete subclasses.
 
-To mix declarations and scanning, replace `services.register(Gallery)` with `.scan("example_app")` on the builder and place the site implementations in that package. Resolve consumers after discovery. `app.run()` performs discovery and assembly before initialization. When embedding in an existing loop, call `app.context.run()` first, then `await app.initialize()` and `await app.shutdown()` in a `finally` block. Shut down before rescanning. Rescans rebuild managed singletons and retain explicit registrations and borrowed instances.
+To mix declarations and scanning, replace `services.register(Gallery)` with `.scan("example_app")` on the builder and place the site implementations in that package. Resolve consumers after discovery. `app.run()` performs discovery and assembly before initialization. When embedding in an existing loop, use `async with app:` to assemble, initialize and shut down the application. Shut down before rescanning. Rescans rebuild managed singletons and retain explicit registrations and borrowed instances.
 
 | Declaration | Lifetime |
 | --- | --- |
@@ -113,6 +113,93 @@ Explicit declarations take priority over scanned classes of the same type. Dupli
 Import `Phase` from `persica` and use `class Catalog(AsyncComponent, phase=Phase.SERVICE):` to choose a named priority. Among ready components the phases run in ascending order from `DEPENDENCY` through `REPOSITORY`, `SERVICE`, `COMMAND` and `JOB`. Use either `phase=` or a numeric `order=`. Components without an explicit or inherited priority default to 0.
 
 Dependencies start before their consumers. Among ready components, lower `__order__` values run first and ties start concurrently. Shutdown reverses the attempted groups. Constructor cycles raise `CircularDependencyError` with the dependency path.
+
+## Testing with pytest
+
+Install pytest and pytest-asyncio for these examples. For a unit test, construct `Service(FakeStore())` directly. To exercise dependency injection and cleanup, create a separate container per test. Entering the application runs discovery, assembly and initialization. Exiting shuts down resources even when a test raises.
+
+```python
+import pytest
+import pytest_asyncio
+
+from persica import ApplicationBuilder, Container, Module, providers
+
+
+class Store:
+    def read(self):
+        return "production"
+
+
+class FakeStore(Store):
+    def read(self):
+        return "test"
+
+
+class Service:
+    def __init__(self, store: Store):
+        self.store = store
+
+
+class Services(Container):
+    store = providers.Singleton(Store)
+    service = providers.Singleton(Service)
+
+
+services = Services()
+
+
+@pytest_asyncio.fixture
+async def app():
+    isolated = services.fork(overrides={Store: FakeStore()})
+    async with ApplicationBuilder().container(isolated).build() as application:
+        yield application
+
+
+@pytest.mark.asyncio
+async def test_service(app):
+    assert app.container.resolve(Service).store.read() == "test"
+```
+
+`fork()` returns a fresh base container with the registrations, bindings and current discovery results. It leaves behind the scanner, application context and cached singletons. Borrowed values from `provide()` or `providers.Object` remain shared and caller-owned. Override mutable values with fresh instances for isolation. Use `providers.Factory(FakeStore)` to create a new store per resolution. If a production resource is also registered separately or discovered by scanning, override its concrete type directly.
+
+## Modules and request scopes
+
+Reuse the imports and `Store` above. Third-party modules only need a `configure(container)` method. The builder applies installed modules in order at build time. In a web service, put the outer context in the application lifespan and open the inner scope in each request handler.
+
+```python
+class StoreModule(Module):
+    def configure(self, container: Container):
+        container.register(Store)
+
+
+class Session:
+    def __init__(self, store: Store):
+        self.store = store
+        self.open = False
+
+    async def initialize(self):
+        self.open = True
+
+    async def shutdown(self):
+        self.open = False
+
+
+class RequestModule(Module):
+    def configure(self, container: Container):
+        container.register(Session, resource=True)
+
+
+@pytest.mark.asyncio
+async def test_request():
+    async with ApplicationBuilder().install(StoreModule()).build() as app:
+        async with app.scope(RequestModule()) as request:
+            session = request.resolve(Session)
+            assert session.open
+            assert session.store is app.container.resolve(Store)
+        assert not session.open
+```
+
+Requests share application singletons and keep factories transient. Register request resources in the request module and keep them outside application discovery. Each scope closes only its own resources. Finish all requests before shutting down the application.
 
 ## Scan cache
 

@@ -75,7 +75,7 @@ assert manager.sites == [services.resolve(Gallery)]
 
 容器也可以独立使用。用 `register(cls)` 注册单例，用 `provide(instance)` 提供已有实例。当多个实现匹配时，可用 `bind(Base, Implementation)` 指定默认实现。`resolve_all(Site)` 和构造器参数 `list[Site]` 会获取所有匹配的实现，无匹配时返回空列表。公共基类可以用 `abstract=True` 跳过扫描注册，子类仍可被发现。
 
-若要混合使用声明和扫描，可移除 `services.register(Gallery)`，在 Builder 上调用 `.scan("example_app")`，将站点实现放在该包中，等扫描完成后再解析依赖这些站点的对象。`app.run()` 会在初始化前完成扫描和装配。接入已有事件循环时，先调用 `app.context.run()`，再执行 `await app.initialize()`，并在 `finally` 中执行 `await app.shutdown()`。重新扫描前应先关闭应用。重新扫描会重建托管单例，保留显式注册和外部实例。
+若要混合使用声明和扫描，可移除 `services.register(Gallery)`，在 Builder 上调用 `.scan("example_app")`，将站点实现放在该包中，等扫描完成后再解析依赖这些站点的对象。`app.run()` 会在初始化前完成扫描和装配。接入已有事件循环时，使用 `async with app:` 自动装配、初始化和关闭应用。重新扫描前应先关闭应用。重新扫描会重建托管单例，保留显式注册和外部实例。
 
 | 声明 | 生命周期 |
 | --- | --- |
@@ -89,6 +89,93 @@ assert manager.sites == [services.resolve(Gallery)]
 从 `persica` 导入 `Phase` 后，可用 `class Catalog(AsyncComponent, phase=Phase.SERVICE):` 声明优先级。依赖已就绪时，阶段顺序为 `DEPENDENCY`、`REPOSITORY`、`SERVICE`、`COMMAND`、`JOB`。`phase=` 和数字 `order=` 只能选一个。未指定且未继承优先级的组件默认为 0。
 
 应用先启动依赖，再启动使用方。依赖已就绪的组件按 `__order__` 从小到大启动，相同优先级的组件并发初始化，关闭时按已尝试启动的批次逆序执行。构造器循环依赖会引发 `CircularDependencyError` 并附上依赖路径。
+
+## 在 pytest 中使用应用
+
+以下示例需要 pytest 和 pytest-asyncio。单元测试可以直接构造 `Service(FakeStore())`。要同时验证依赖装配和资源释放，可为每个测试创建一个独立容器。进入 `async with` 时应用执行扫描、装配和初始化，退出时即使测试抛出异常也会关闭资源。
+
+```python
+import pytest
+import pytest_asyncio
+
+from persica import ApplicationBuilder, Container, Module, providers
+
+
+class Store:
+    def read(self):
+        return "production"
+
+
+class FakeStore(Store):
+    def read(self):
+        return "test"
+
+
+class Service:
+    def __init__(self, store: Store):
+        self.store = store
+
+
+class Services(Container):
+    store = providers.Singleton(Store)
+    service = providers.Singleton(Service)
+
+
+services = Services()
+
+
+@pytest_asyncio.fixture
+async def app():
+    isolated = services.fork(overrides={Store: FakeStore()})
+    async with ApplicationBuilder().container(isolated).build() as application:
+        yield application
+
+
+@pytest.mark.asyncio
+async def test_service(app):
+    assert app.container.resolve(Service).store.read() == "test"
+```
+
+`fork()` 返回一个新的基础容器，复制注册、绑定和当前扫描结果，不复制扫描器、应用上下文或已创建的单例。通过 `provide()` 或 `providers.Object` 传入的外部实例仍由调用方管理，默认共享。需要隔离可变状态时，请为每个测试传入新实例。也可以用 `providers.Factory(FakeStore)` 让每次解析都产生新对象。若生产资源已单独注册或扫描，请直接替换具体类型。
+
+## 模块与请求作用域
+
+沿用上例的导入和 `Store`。第三方模块只需实现 `configure(container)`。构建应用时，`install()` 按传入顺序注册模块。在 Web 服务中，将外层上下文放入应用生命周期，在每个请求处理函数中打开内层作用域。
+
+```python
+class StoreModule(Module):
+    def configure(self, container: Container):
+        container.register(Store)
+
+
+class Session:
+    def __init__(self, store: Store):
+        self.store = store
+        self.open = False
+
+    async def initialize(self):
+        self.open = True
+
+    async def shutdown(self):
+        self.open = False
+
+
+class RequestModule(Module):
+    def configure(self, container: Container):
+        container.register(Session, resource=True)
+
+
+@pytest.mark.asyncio
+async def test_request():
+    async with ApplicationBuilder().install(StoreModule()).build() as app:
+        async with app.scope(RequestModule()) as request:
+            session = request.resolve(Session)
+            assert session.open
+            assert session.store is app.container.resolve(Store)
+        assert not session.open
+```
+
+请求作用域共享应用单例，保留工厂的逐次创建行为。将请求专用资源注册在请求模块中，避免同时被应用扫描。退出作用域时只关闭本次请求拥有的资源。请在关闭应用前结束所有请求。
 
 ## 扫描缓存
 
