@@ -17,7 +17,7 @@ jobs:
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.14"
-          enable-cache: true
+          enable-cache: false
       - name: Lint
         run: uv run --locked ruff check --output-format=github
       - name: Check formatting
